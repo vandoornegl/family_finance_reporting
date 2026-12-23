@@ -6,15 +6,20 @@
     <title>{% block title %}Family Finances{% endblock %}</title>
     <style>
         :root {
-            --ink: #1f2430;
+            --ink: #111827;
             --muted: #6b7280;
-            --border: #e5e7eb;
-            --bg: #fafafa;
+            --border: #e6e8ec;
+            --bg: #f5f6f8;
             --card: #ffffff;
-            --primary: #2563eb;
-            --primary-hover: #1d4ed8;
-            --expense: #b91c1c;
-            --income: #15803d;
+            --hover: #f8f9fb;
+            --primary: #4f46e5;
+            --primary-hover: #4338ca;
+            --primary-soft: #eef2ff;
+            --expense: #dc2626;
+            --income: #059669;
+            --radius: 12px;
+            --shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.06);
+            --focus: 0 0 0 3px rgba(79, 70, 229, 0.18);
         }
 
         * { box-sizing: border-box; }
@@ -22,44 +27,76 @@
             margin: 0;
             background: var(--bg);
             color: var(--ink);
-            font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+            font-family: Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+            -webkit-font-smoothing: antialiased;
         }
-        nav {
-            display: flex;
-            gap: 1.25rem;
-            padding: 0 2rem;
-            background: var(--card);
+        .topbar {
+            position: sticky;
+            top: 0;
+            z-index: 10;
+            background: rgba(255, 255, 255, 0.85);
+            backdrop-filter: blur(8px);
             border-bottom: 1px solid var(--border);
         }
+        .topbar-inner {
+            display: flex;
+            align-items: center;
+            gap: 2rem;
+            max-width: 1100px;
+            margin: 0 auto;
+            padding: 0.7rem 2rem;
+        }
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 0.55rem;
+            color: var(--ink);
+            font-weight: 650;
+            text-decoration: none;
+            white-space: nowrap;
+        }
+        .brand-mark {
+            display: grid;
+            place-items: center;
+            width: 28px;
+            height: 28px;
+            border-radius: 8px;
+            background: var(--primary);
+            color: white;
+            font-size: 0.9rem;
+        }
+        nav { display: flex; gap: 0.25rem; }
         nav a {
-            padding: 1rem 0;
+            padding: 0.45rem 0.8rem;
+            border-radius: 8px;
             color: var(--muted);
             font-size: 0.9rem;
-            font-weight: 600;
+            font-weight: 550;
             text-decoration: none;
-            border-bottom: 2px solid transparent;
+            transition: background 0.15s, color 0.15s;
         }
-        nav a.active { color: var(--primary); border-bottom-color: var(--primary); }
-        main { max-width: 1100px; margin: 0 auto; padding: 2rem; }
-        h1 { font-size: 1.4rem; font-weight: 600; margin: 0; }
+        nav a:hover { background: var(--hover); color: var(--ink); }
+        nav a.active { background: var(--primary-soft); color: var(--primary); }
+        main { max-width: 1100px; margin: 0 auto; padding: 2.25rem 2rem 3rem; }
+        h1 { font-size: 1.6rem; font-weight: 700; letter-spacing: -0.02em; margin: 0; }
         .page-header {
             display: flex;
             align-items: center;
             justify-content: space-between;
             gap: 1rem;
-            margin-bottom: 1.5rem;
+            margin-bottom: 1.75rem;
         }
         .summary { color: var(--muted); font-size: 0.9rem; margin: 0.35rem 0 0; }
-        table {
-            width: 100%;
-            border-collapse: collapse;
+        .table-wrap {
             background: var(--card);
             border: 1px solid var(--border);
-            border-radius: 8px;
-            overflow: hidden;
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+            overflow-x: auto;
         }
+        table { width: 100%; border-collapse: collapse; }
         th, td {
-            padding: 0.7rem 0.9rem;
+            padding: 0.8rem 1rem;
             text-align: left;
             font-size: 0.9rem;
             border-bottom: 1px solid var(--border);
@@ -67,47 +104,104 @@
         th {
             font-weight: 600;
             color: var(--muted);
-            font-size: 0.78rem;
+            font-size: 0.74rem;
             text-transform: uppercase;
-            letter-spacing: 0.03em;
-            background: #f5f5f5;
+            letter-spacing: 0.05em;
+            background: var(--hover);
         }
+        tbody tr { transition: background 0.12s; }
+        tbody tr:hover { background: var(--hover); }
         tr:last-child td { border-bottom: none; }
         button {
             border: 1px solid var(--border);
-            border-radius: 6px;
-            padding: 0.5rem 0.8rem;
+            border-radius: 8px;
+            padding: 0.5rem 0.85rem;
             background: var(--card);
             color: var(--ink);
             font: inherit;
             font-size: 0.85rem;
+            font-weight: 550;
             cursor: pointer;
+            transition: background 0.15s, border-color 0.15s, box-shadow 0.15s;
         }
-        button:hover { background: #f5f5f5; }
-        button.primary { border-color: var(--primary); background: var(--primary); color: white; }
-        button.primary:hover { background: var(--primary-hover); }
+        button:hover { background: var(--hover); border-color: #d5d8de; }
+        button.primary {
+            border-color: var(--primary);
+            background: var(--primary);
+            color: white;
+            box-shadow: 0 1px 2px rgba(79, 70, 229, 0.3);
+        }
+        button.primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
         button.danger { color: var(--expense); }
+        button.danger:hover { background: #fef2f2; border-color: #fecaca; }
+        :focus-visible { outline: none; box-shadow: var(--focus); }
+        input:focus, select:focus { outline: none; border-color: var(--primary); box-shadow: var(--focus); }
         .empty {
-            padding: 2rem;
+            padding: 2.5rem;
             text-align: center;
             color: var(--muted);
             background: var(--card);
+            border: 1px dashed #d5d8de;
+            border-radius: var(--radius);
+        }
+
+        dialog {
+            width: min(440px, calc(100% - 2rem));
+            border: none;
+            border-radius: 16px;
+            padding: 0;
+            box-shadow: 0 24px 60px rgba(16, 24, 40, 0.22);
+        }
+        dialog::backdrop { background: rgba(17, 24, 39, 0.45); backdrop-filter: blur(2px); }
+        dialog form { padding: 1.5rem; }
+        dialog h2 { margin: 0 0 1.25rem; font-size: 1.15rem; font-weight: 650; }
+        dialog label { display: block; margin-bottom: 1rem; font-size: 0.85rem; font-weight: 600; }
+        dialog input, dialog select {
+            display: block;
+            width: 100%;
+            margin-top: 0.4rem;
+            padding: 0.6rem 0.75rem;
             border: 1px solid var(--border);
             border-radius: 8px;
+            background: white;
+            color: var(--ink);
+            font: inherit;
+            font-weight: 400;
         }
+        .form-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1.5rem; }
+        .error {
+            display: none;
+            margin-bottom: 1rem;
+            padding: 0.7rem 0.8rem;
+            border-radius: 8px;
+            background: #fef2f2;
+            color: var(--expense);
+            font-size: 0.85rem;
+        }
+        .error.visible { display: block; }
+
         @media (max-width: 650px) {
-            nav, main { padding-left: 1rem; padding-right: 1rem; }
-            .table-wrap { overflow-x: auto; }
+            .topbar-inner { gap: 1rem; padding: 0.6rem 1rem; }
+            .brand-name { display: none; }
+            main { padding: 1.5rem 1rem 2rem; }
         }
     </style>
     {% block head %}{% endblock %}
 </head>
 <body>
-    <nav>
-        <a href="/transactions" class="{{ 'active' if request.url.path == '/transactions' else '' }}">Transactions</a>
-        <a href="/accounts" class="{{ 'active' if request.url.path == '/accounts' else '' }}">Accounts</a>
-        <a href="/categories" class="{{ 'active' if request.url.path == '/categories' else '' }}">Categories</a>
-    </nav>
+    <header class="topbar">
+        <div class="topbar-inner">
+            <a class="brand" href="/">
+                <span class="brand-mark" aria-hidden="true">&euro;</span>
+                <span class="brand-name">Family Finances</span>
+            </a>
+            <nav>
+                <a href="/transactions" class="{{ 'active' if request.url.path == '/transactions' else '' }}">Transactions</a>
+                <a href="/accounts" class="{{ 'active' if request.url.path == '/accounts' else '' }}">Accounts</a>
+                <a href="/categories" class="{{ 'active' if request.url.path == '/categories' else '' }}">Categories</a>
+            </nav>
+        </div>
+    </header>
     <main>{% block content %}{% endblock %}</main>
     {% block scripts %}{% endblock %}
 </body>
