@@ -14,12 +14,17 @@ import argparse
 import hashlib
 import os
 import sqlite3
+import sys
 from pathlib import Path
 
 import pandas as pd
 from dotenv import load_dotenv
 
 SCRIPT_DIR = Path(__file__).parent
+
+# Make the `reporting` package importable when this file is run directly as a script.
+sys.path.insert(0, str(SCRIPT_DIR.parents[1]))
+from reporting.categorization import apply_category_rules  # noqa: E402
 
 
 def find_env_file(start: Path) -> Path | None:
@@ -109,6 +114,7 @@ def import_csv(filepath: str, source: str, account_id: int) -> None:
     batch_id = cur.lastrowid
 
     inserted, skipped = 0, 0
+    inserted_ids = []
     for _, row in df.iterrows():
         try:
             cur.execute(
@@ -127,14 +133,19 @@ def import_csv(filepath: str, source: str, account_id: int) -> None:
                 ),
             )
             inserted += 1
+            inserted_ids.append(cur.lastrowid)
         except sqlite3.IntegrityError:
             # dedup_hash already exists -> this transaction was imported before
             skipped += 1
 
+    categorized = apply_category_rules(conn, inserted_ids)
     conn.commit()
     conn.close()
 
-    print(f"Done. Inserted: {inserted}, skipped as duplicates: {skipped}, total rows in file: {len(df)}")
+    print(
+        f"Done. Inserted: {inserted}, skipped as duplicates: {skipped}, "
+        f"total rows in file: {len(df)}, auto-categorized: {categorized}"
+    )
 
 
 # ---------- CLI ----------

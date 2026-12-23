@@ -24,3 +24,11 @@ categories.
 
 Open `http://localhost:8000/categories` to create, edit, organize, and delete
 categories.
+
+Each category can have keywords (comma-separated, e.g. `aldi, colruyt`).
+Transactions without a category whose description contains one of those
+keywords get that category automatically. Matching is not case-sensitive and the
+longest matching keyword wins. Keywords are applied when you save a category,
+when you click "Apply keywords", and to new rows imported with
+`reporting/importers/import_transactions.py`. Categories you set by hand are
+never overwritten.

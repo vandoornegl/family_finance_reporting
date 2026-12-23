@@ -20,6 +20,8 @@ from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field, field_validator
 
+from reporting.categorization import apply_category_rules
+
 APP_DIR = Path(__file__).parent
 REPO_ROOT = APP_DIR.parent
 
@@ -77,6 +79,22 @@ class TransactionCategoryPayload(BaseModel):
 class CategoryPayload(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     parent_id: int | None = Field(default=None, gt=0)
+    keywords: list[str] = Field(default_factory=list)
+
+    @field_validator("keywords")
+    @classmethod
+    def normalize_keywords(cls, values: list[str]) -> list[str]:
+        keywords: list[str] = []
+        seen: set[str] = set()
+        for value in values:
+            value = value.strip()
+            if not value or value.casefold() in seen:
+                continue
+            if len(value) > 100:
+                raise ValueError("Keywords can be at most 100 characters")
+            seen.add(value.casefold())
+            keywords.append(value)
+        return keywords
 
     @field_validator("name")
     @classmethod
@@ -138,6 +156,35 @@ def validate_category(
             status_code=409,
             detail="A category with this name already exists at that level.",
         )
+
+
+def save_category_keywords(
+    conn: sqlite3.Connection,
+    category_id: int,
+    keywords: list[str],
+) -> None:
+    for keyword in keywords:
+        owner = conn.execute(
+            """
+            SELECT categories.name
+            FROM category_rules
+            JOIN categories ON categories.id = category_rules.category_id
+            WHERE category_rules.pattern = ? COLLATE NOCASE
+              AND category_rules.category_id <> ?
+            """,
+            (keyword, category_id),
+        ).fetchone()
+        if owner is not None:
+            raise HTTPException(
+                status_code=409,
+                detail=f'The keyword "{keyword}" is already used by "{owner["name"]}".',
+            )
+
+    conn.execute("DELETE FROM category_rules WHERE category_id = ?", (category_id,))
+    conn.executemany(
+        "INSERT INTO category_rules (pattern, category_id) VALUES (?, ?)",
+        [(keyword, category_id) for keyword in keywords],
+    )
 
 
 @app.get("/transactions")
@@ -261,11 +308,23 @@ def list_categories(request: Request):
                 categories.name COLLATE NOCASE
             """
         ).fetchall()
+        keywords: dict[int, list[str]] = {}
+        for rule in conn.execute(
+            "SELECT category_id, pattern FROM category_rules ORDER BY pattern COLLATE NOCASE"
+        ):
+            keywords.setdefault(rule["category_id"], []).append(rule["pattern"])
+        uncategorized_count = conn.execute(
+            "SELECT COUNT(*) FROM transactions WHERE category_id IS NULL"
+        ).fetchone()[0]
 
     return templates.TemplateResponse(
         request,
         "categories.html",
-        {"categories": categories},
+        {
+            "categories": categories,
+            "keywords": keywords,
+            "uncategorized_count": uncategorized_count,
+        },
     )
 
 
@@ -279,8 +338,10 @@ def create_category(payload: CategoryPayload):
                 (payload.name, payload.parent_id),
             )
             category_id = cursor.lastrowid
+            save_category_keywords(conn, category_id, payload.keywords)
+            categorized = apply_category_rules(conn)
 
-    return {"id": category_id}
+    return {"id": category_id, "categorized": categorized}
 
 
 @app.put("/api/categories/{category_id}")
@@ -299,8 +360,19 @@ def update_category(category_id: int, payload: CategoryPayload):
                 "UPDATE categories SET name = ?, parent_id = ? WHERE id = ?",
                 (payload.name, payload.parent_id, category_id),
             )
+            save_category_keywords(conn, category_id, payload.keywords)
+            categorized = apply_category_rules(conn)
 
-    return {"id": category_id}
+    return {"id": category_id, "categorized": categorized}
+
+
+@app.post("/api/categories/apply-keywords")
+def apply_category_keywords():
+    with closing(get_connection()) as conn:
+        with conn:
+            categorized = apply_category_rules(conn)
+
+    return {"categorized": categorized}
 
 
 @app.delete("/api/categories/{category_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -312,12 +384,11 @@ def delete_category(category_id: int):
                 SELECT
                     EXISTS(SELECT 1 FROM transactions WHERE category_id = ?) AS has_transactions,
                     EXISTS(SELECT 1 FROM budgets WHERE category_id = ?) AS has_budgets,
-                    EXISTS(SELECT 1 FROM category_rules WHERE category_id = ?) AS has_rules,
                     EXISTS(SELECT 1 FROM categories WHERE parent_id = ?) AS has_children
                 FROM categories
                 WHERE id = ?
                 """,
-                (category_id, category_id, category_id, category_id, category_id),
+                (category_id, category_id, category_id, category_id),
             ).fetchone()
             if category is None:
                 raise HTTPException(status_code=404, detail="Category not found")
@@ -326,9 +397,10 @@ def delete_category(category_id: int):
                     status_code=409,
                     detail=(
                         "This category is in use. Reassign its transactions, budgets, "
-                        "rules, and child categories before deleting it."
+                        "and child categories before deleting it."
                     ),
                 )
+            conn.execute("DELETE FROM category_rules WHERE category_id = ?", (category_id,))
             conn.execute("DELETE FROM categories WHERE id = ?", (category_id,))
 
 

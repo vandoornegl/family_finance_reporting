@@ -6,6 +6,29 @@
     td.muted { color: var(--muted); }
     .actions { text-align: right; white-space: nowrap; }
     .actions button + button { margin-left: 0.4rem; }
+    .header-actions { display: flex; gap: 0.5rem; }
+    .header-actions button { white-space: nowrap; }
+    .keywords { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+    .keyword {
+        padding: 0.15rem 0.5rem;
+        border-radius: 6px;
+        background: var(--primary-soft);
+        color: var(--primary);
+        font-size: 0.8rem;
+        white-space: nowrap;
+    }
+    .notice {
+        display: none;
+        margin-bottom: 1.25rem;
+        padding: 0.75rem 1rem;
+        border: 1px solid #a7f3d0;
+        border-radius: var(--radius);
+        background: #ecfdf5;
+        color: #065f46;
+        font-size: 0.9rem;
+    }
+    .notice.visible { display: block; }
+    .hint { margin: -0.4rem 0 1rem; color: var(--muted); font-size: 0.8rem; }
 </style>
 {% endblock %}
 {% block content %}
@@ -14,10 +37,22 @@
         <h1>Categories</h1>
         <p class="summary">
             {{ categories|length }} {{ "category" if categories|length == 1 else "categories" }}
+            &middot; {{ uncategorized_count }} transaction(s) still need a category
         </p>
     </div>
-    <button type="button" class="primary" id="add-category">Add category</button>
+    <div class="header-actions">
+        {% if keywords %}
+        <button
+            type="button"
+            id="apply-keywords"
+            title="Categorize transactions without a category using the keywords below"
+        >Apply keywords</button>
+        {% endif %}
+        <button type="button" class="primary" id="add-category">Add category</button>
+    </div>
 </div>
+
+<div class="notice" id="notice" role="status"></div>
 
 {% if categories %}
 <div class="table-wrap">
@@ -26,6 +61,7 @@
             <tr>
                 <th>Name</th>
                 <th>Parent</th>
+                <th>Keywords</th>
                 <th style="text-align:right;">Transactions</th>
                 <th style="text-align:right;">Children</th>
                 <th></th>
@@ -33,9 +69,19 @@
         </thead>
         <tbody>
             {% for category in categories %}
+            {% set category_keywords = keywords.get(category["id"], []) %}
             <tr>
                 <td>{{ category["name"] }}</td>
                 <td class="muted">{{ category["parent_name"] or "-" }}</td>
+                <td>
+                    {% if category_keywords %}
+                    <div class="keywords">
+                        {% for keyword in category_keywords %}<span class="keyword">{{ keyword }}</span>{% endfor %}
+                    </div>
+                    {% else %}
+                    <span class="muted">-</span>
+                    {% endif %}
+                </td>
                 <td class="number">{{ category["transaction_count"] }}</td>
                 <td class="number">{{ category["child_count"] }}</td>
                 <td class="actions">
@@ -45,6 +91,7 @@
                         data-id="{{ category['id'] }}"
                         data-name="{{ category['name'] }}"
                         data-parent-id="{{ category['parent_id'] or '' }}"
+                        data-keywords="{{ category_keywords|join(', ') }}"
                     >Edit</button>
                     <button
                         type="button"
@@ -80,6 +127,14 @@
                 {% endfor %}
             </select>
         </label>
+        <label>
+            Keywords
+            <input id="category-keywords" placeholder="e.g. aldi, colruyt, delhaize">
+        </label>
+        <p class="hint">
+            Separate with commas. Transactions without a category whose description contains
+            one of these words get this category automatically. Not case-sensitive.
+        </p>
         <div class="form-actions">
             <button type="button" id="cancel-category">Cancel</button>
             <button type="submit" class="primary">Save</button>
@@ -95,11 +150,33 @@
     const idInput = document.querySelector("#category-id");
     const nameInput = document.querySelector("#category-name");
     const parentInput = document.querySelector("#category-parent");
+    const keywordsInput = document.querySelector("#category-keywords");
+    const notice = document.querySelector("#notice");
+
+    const pendingNotice = sessionStorage.getItem("categories-notice");
+    if (pendingNotice) {
+        notice.textContent = pendingNotice;
+        notice.classList.add("visible");
+        sessionStorage.removeItem("categories-notice");
+    }
+
+    function reloadPage(categorized = 0) {
+        if (categorized > 0) {
+            sessionStorage.setItem(
+                "categories-notice",
+                categorized === 1
+                    ? "1 transaction was categorized automatically."
+                    : `${categorized} transactions were categorized automatically.`,
+            );
+        }
+        window.location.reload();
+    }
 
     function showForm(category = null) {
         idInput.value = category?.id ?? "";
         nameInput.value = category?.name ?? "";
         parentInput.value = category?.parentId ?? "";
+        keywordsInput.value = category?.keywords ?? "";
         Array.from(parentInput.options).forEach((option) => {
             option.disabled = Boolean(category && option.value === category.id);
         });
@@ -136,6 +213,21 @@
         });
     });
 
+    document.querySelector("#apply-keywords")?.addEventListener("click", async () => {
+        const response = await fetch("/api/categories/apply-keywords", { method: "POST" });
+        if (!response.ok) {
+            alert(await readError(response));
+            return;
+        }
+        const { categorized } = await response.json();
+        if (categorized === 0) {
+            notice.textContent = "No new matches: every transaction that matches a keyword already has a category.";
+            notice.classList.add("visible");
+            return;
+        }
+        reloadPage(categorized);
+    });
+
     form.addEventListener("submit", async (event) => {
         event.preventDefault();
         const id = idInput.value;
@@ -145,10 +237,11 @@
             body: JSON.stringify({
                 name: nameInput.value,
                 parent_id: parentInput.value ? Number(parentInput.value) : null,
+                keywords: keywordsInput.value.split(","),
             }),
         });
         if (response.ok) {
-            window.location.reload();
+            reloadPage((await response.json()).categorized);
             return;
         }
         errorBox.textContent = await readError(response);
