@@ -16,6 +16,13 @@ Start the web app from the repository root:
 python -m uvicorn reporting.app.main:app --reload
 ```
 
+Open `http://localhost:8000/dashboard` for an overview of monthly spending:
+key figures, income vs. spending, spending per category over time, the
+selected month compared with the average, and a category-by-month heatmap that
+highlights unusual months. Pick the month and a 3, 6, 12, or 24-month period at
+the top; click a month in a chart to open its transactions. The charts use
+Chart.js from a CDN, so they need an internet connection.
+
 Open `http://localhost:8000/accounts` to manage bank, credit-card, savings, and
 meal-voucher accounts. Accounts with imported history cannot be deleted.
 

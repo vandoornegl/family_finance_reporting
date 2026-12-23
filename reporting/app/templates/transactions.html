@@ -2,88 +2,6 @@
 {% block title %}Transactions - Family Finances{% endblock %}
 {% block head %}
 <style>
-    .month-toolbar {
-        display: flex;
-        align-items: center;
-        gap: 0.25rem;
-        padding: 0.25rem;
-        border: 1px solid var(--border);
-        border-radius: 10px;
-        background: var(--card);
-        box-shadow: var(--shadow);
-    }
-    .month-toolbar form { margin: 0; }
-    .month-picker {
-        min-height: 34px;
-        padding: 0.35rem 0.6rem;
-        border: none;
-        border-radius: 7px;
-        background: transparent;
-        color: var(--ink);
-        font: inherit;
-        font-weight: 600;
-    }
-    .month-nav {
-        display: grid;
-        place-items: center;
-        width: 34px;
-        height: 34px;
-        border-radius: 7px;
-        color: var(--muted);
-        text-decoration: none;
-        font-size: 1.25rem;
-        transition: background 0.15s, color 0.15s;
-    }
-    .month-nav:hover { background: var(--hover); color: var(--ink); }
-    .current-month {
-        padding: 0.4rem 0.7rem;
-        border-radius: 7px;
-        background: var(--primary-soft);
-        color: var(--primary);
-        font-size: 0.82rem;
-        font-weight: 600;
-        text-decoration: none;
-    }
-    .summary-grid {
-        display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 1rem;
-        margin-bottom: 2.25rem;
-    }
-    .summary-card {
-        position: relative;
-        padding: 1.1rem 1.25rem;
-        border: 1px solid var(--border);
-        border-radius: var(--radius);
-        background: var(--card);
-        box-shadow: var(--shadow);
-        overflow: hidden;
-    }
-    .summary-card::before {
-        content: "";
-        position: absolute;
-        inset: 0 auto 0 0;
-        width: 3px;
-        background: var(--border);
-    }
-    .summary-card.income::before { background: var(--income); }
-    .summary-card.spending::before { background: var(--expense); }
-    .summary-card.attention::before { background: #f59e0b; }
-    .summary-card .label {
-        color: var(--muted);
-        font-size: 0.8rem;
-        font-weight: 550;
-    }
-    .summary-card .value {
-        margin-top: 0.4rem;
-        font-size: 1.5rem;
-        font-weight: 700;
-        letter-spacing: -0.02em;
-        font-variant-numeric: tabular-nums;
-    }
-    .summary-card.income .value { color: var(--income); }
-    .summary-card.spending .value { color: var(--expense); }
-    .summary-card.attention { background: #fffbeb; border-color: #fde68a; }
     .transactions-heading {
         display: flex;
         align-items: baseline;
@@ -113,14 +31,6 @@
     .category-select:hover { border-color: #d5d8de; }
     .category-select:disabled { opacity: 0.6; cursor: wait; }
     .category-select.save-error { border-color: var(--expense); }
-    @media (max-width: 760px) {
-        .page-header { align-items: flex-start; flex-direction: column; }
-        .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    }
-    @media (max-width: 430px) {
-        .summary-grid { grid-template-columns: 1fr; }
-        .current-month { display: none; }
-    }
 </style>
 {% endblock %}
 {% block content %}
