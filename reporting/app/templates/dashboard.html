@@ -1,0 +1,387 @@
+{% extends "base.html" %}
+{% block title %}Dashboard - Family Finances{% endblock %}
+{% block head %}
+<style>
+    .toolbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+    .range-switch { display: flex; gap: 0.15rem; }
+    .range-switch a {
+        padding: 0.4rem 0.65rem;
+        border-radius: 7px;
+        color: var(--muted);
+        font-size: 0.82rem;
+        font-weight: 600;
+        text-decoration: none;
+    }
+    .range-switch a:hover { background: var(--hover); color: var(--ink); }
+    .range-switch a.active { background: var(--primary-soft); color: var(--primary); }
+    .summary-card .detail { margin-top: 0.35rem; color: var(--muted); font-size: 0.78rem; }
+    .summary-card .value.compact {
+        overflow: hidden;
+        font-size: 1.15rem;
+        line-height: 1.6;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .delta-up { color: var(--expense); font-weight: 650; }
+    .delta-down { color: var(--income); font-weight: 650; }
+    .dashboard-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+    .panel {
+        padding: 1.2rem 1.25rem 1rem;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: var(--card);
+        box-shadow: var(--shadow);
+        min-width: 0;
+    }
+    .panel.wide { grid-column: 1 / -1; }
+    .panel h2 { margin: 0; font-size: 1rem; font-weight: 650; }
+    .panel .panel-subtitle { margin: 0.25rem 0 1rem; color: var(--muted); font-size: 0.82rem; }
+    .chart-box { position: relative; height: 300px; }
+    .heatmap-wrap { overflow-x: auto; }
+    .heatmap { font-variant-numeric: tabular-nums; }
+    .heatmap th, .heatmap td { padding: 0.45rem 0.5rem; font-size: 0.8rem; text-align: right; white-space: nowrap; }
+    .heatmap th { background: transparent; }
+    .heatmap th:first-child, .heatmap td:first-child { position: sticky; left: 0; background: var(--card); text-align: left; }
+    .heatmap td.cell { min-width: 3.4rem; color: var(--ink); }
+    .heatmap td.cell.empty-cell { color: #c3c7cf; }
+    .heatmap .selected-col { box-shadow: inset 2px 0 0 var(--primary), inset -2px 0 0 var(--primary); }
+    .heatmap td.summary-col { color: var(--muted); font-weight: 600; }
+    .heatmap tbody tr:hover { background: transparent; }
+    .heatmap th a { color: inherit; text-decoration: none; }
+    .heatmap th a:hover { color: var(--primary); }
+    .year-label { display: block; font-size: 0.65rem; font-weight: 500; letter-spacing: 0; }
+    .chart-fallback { display: none; padding: 1rem; color: var(--muted); font-size: 0.85rem; }
+    .no-charts .chart-box { display: none; }
+    .no-charts .chart-fallback { display: block; }
+    @media (max-width: 900px) {
+        .dashboard-grid { grid-template-columns: 1fr; }
+    }
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Dashboard</h1>
+        <p class="summary">Monthly spending &middot; {{ period_label }}</p>
+    </div>
+    <div class="toolbar-group">
+        <div class="month-toolbar range-switch" aria-label="Period length">
+            {% for range in ranges %}
+            <a
+                href="/dashboard?month={{ selected_month }}&months={{ range }}"
+                class="{{ 'active' if range == months else '' }}"
+            >{{ range }}M</a>
+            {% endfor %}
+        </div>
+        <div class="month-toolbar">
+            <a class="month-nav" href="/dashboard?month={{ previous_month }}&months={{ months }}" aria-label="Previous month">&lsaquo;</a>
+            <form method="get" action="/dashboard">
+                <input type="hidden" name="months" value="{{ months }}">
+                <input
+                    class="month-picker"
+                    type="month"
+                    name="month"
+                    value="{{ selected_month }}"
+                    aria-label="Select month"
+                    onchange="this.form.submit()"
+                >
+            </form>
+            <a class="month-nav" href="/dashboard?month={{ next_month }}&months={{ months }}" aria-label="Next month">&rsaquo;</a>
+            {% if selected_month != current_month %}
+            <a class="current-month" href="/dashboard?months={{ months }}">Today</a>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+{% if not has_data %}
+<div class="empty">No transactions found for {{ period_label }}.</div>
+{% else %}
+<section class="summary-grid" aria-label="Key figures">
+    <div class="summary-card spending">
+        <div class="label">Spent in {{ month_label }}{{ " (so far)" if is_current_month else "" }}</div>
+        <div class="value">{{ "%.2f"|format(current_spending) }} &euro;</div>
+        <div class="detail">
+            {% if spending_change is not none %}
+            <span class="{{ 'delta-up' if spending_change > 0 else 'delta-down' }}">
+                {{ "&#9650;"|safe if spending_change > 0 else "&#9660;"|safe }}
+                {{ "%.0f"|format((spending_change * 100)|abs) }}%
+            </span>
+            vs. monthly average
+            {% else %}
+            No earlier months to compare
+            {% endif %}
+        </div>
+    </div>
+    <div class="summary-card">
+        <div class="label">Average monthly spending</div>
+        <div class="value">
+            {{ "%.2f"|format(average_spending) if average_spending is not none else "-" }} &euro;
+        </div>
+        <div class="detail">Based on {{ baseline_count }} previous month(s) with data</div>
+    </div>
+    <div class="summary-card {{ 'income' if net_saved >= 0 else 'spending' }}">
+        <div class="label">Net saved, last {{ months }} months</div>
+        <div class="value">{{ "%.2f"|format(net_saved) }} &euro;</div>
+        <div class="detail">
+            {% if savings_rate is not none %}
+            Savings rate {{ "%.0f"|format(savings_rate * 100) }}% of income
+            {% else %}
+            No income recorded
+            {% endif %}
+        </div>
+    </div>
+    <div class="summary-card">
+        <div class="label">Biggest category in {{ month_label }}</div>
+        {% if biggest %}
+        <div class="value compact" title="{{ biggest.name }}">{{ biggest.name }}</div>
+        <div class="detail">
+            {{ "%.2f"|format(biggest.current) }} &euro;
+            {% if current_spending %}&middot; {{ "%.0f"|format(biggest.current / current_spending * 100) }}% of spending{% endif %}
+        </div>
+        {% else %}
+        <div class="value compact">-</div>
+        <div class="detail">No categorized spending</div>
+        {% endif %}
+    </div>
+</section>
+
+<div class="dashboard-grid" id="dashboard">
+    <section class="panel wide">
+        <h2>Income vs. spending</h2>
+        <p class="panel-subtitle">Per month, in &euro;. The dashed line is the average monthly spending. Click a month to see its transactions.</p>
+        <div class="chart-box">
+            <canvas id="trend-chart" role="img" aria-label="Monthly income and spending"></canvas>
+        </div>
+        <p class="chart-fallback">Charts could not be loaded. Check your internet connection.</p>
+    </section>
+
+    <section class="panel">
+        <h2>Spending by category</h2>
+        <p class="panel-subtitle">Top {{ top_category_count }} categories per month; smaller ones are grouped as "Other".</p>
+        <div class="chart-box">
+            <canvas id="category-chart" role="img" aria-label="Monthly spending by category"></canvas>
+        </div>
+        <p class="chart-fallback">Charts could not be loaded. See the table below.</p>
+    </section>
+
+    <section class="panel">
+        <h2>{{ month_label }} vs. average</h2>
+        <p class="panel-subtitle">Spending per category compared with the monthly average.</p>
+        <div class="chart-box" id="breakdown-box">
+            <canvas id="breakdown-chart" role="img" aria-label="Spending per category this month compared with the average"></canvas>
+        </div>
+        <p class="chart-fallback">Charts could not be loaded. See the table below.</p>
+    </section>
+
+    <section class="panel wide">
+        <h2>Category trends</h2>
+        <p class="panel-subtitle">Spending per category and month, in &euro;. Red cells are above the category's usual level, green cells below.</p>
+        <div class="heatmap-wrap">
+            <table class="heatmap">
+                <thead>
+                    <tr>
+                        <th>Category</th>
+                        {% for label in heatmap_months %}
+                        <th class="{{ 'selected-col' if loop.last else '' }}">
+                            <a href="/transactions?month={{ month_keys[loop.index0] }}">
+                                {{ label }}
+                                <span class="year-label">{{ heatmap_years[loop.index0] }}</span>
+                            </a>
+                        </th>
+                        {% endfor %}
+                        <th title="Average of the previous months with data">Average</th>
+                        <th>Total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for category in categories %}
+                    <tr>
+                        <td>{{ category.name }}</td>
+                        {% for cell in category.cells %}
+                        <td
+                            class="cell {{ 'empty-cell' if not cell.value else '' }} {{ 'selected-col' if loop.last else '' }}"
+                            style="background: {{ cell.color }};"
+                        >{{ "%.0f"|format(cell.value) if cell.value else "-" }}</td>
+                        {% endfor %}
+                        <td class="summary-col">{{ "%.0f"|format(category.average) if category.average is not none else "-" }}</td>
+                        <td class="summary-col">{{ "%.0f"|format(category.total) }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if has_data %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<script>
+    (() => {
+        if (typeof Chart === "undefined") {
+            document.querySelector("#dashboard").classList.add("no-charts");
+            return;
+        }
+
+        const data = {{ chart_data|tojson }};
+        const euro = new Intl.NumberFormat(undefined, { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+        const euroExact = new Intl.NumberFormat(undefined, { style: "currency", currency: "EUR" });
+        const lastIndex = data.labels.length - 1;
+        const muted = "#6b7280";
+        const grid = "#eef0f3";
+
+        Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+        Chart.defaults.color = muted;
+        Chart.defaults.plugins.legend.position = "top";
+        Chart.defaults.plugins.legend.align = "start";
+        Chart.defaults.plugins.legend.labels.boxWidth = 12;
+        Chart.defaults.plugins.legend.labels.boxHeight = 12;
+        Chart.defaults.maintainAspectRatio = false;
+
+        const valueAxis = {
+            beginAtZero: true,
+            grid: { color: grid },
+            border: { display: false },
+            ticks: { callback: (value) => euro.format(value) },
+        };
+        const categoryAxis = { grid: { display: false }, border: { display: false } };
+        const tooltipLabel = (context) => {
+            const value = context.parsed[context.chart.options.indexAxis === "y" ? "x" : "y"];
+            return `${context.dataset.label}: ${euroExact.format(value)}`;
+        };
+        const openMonth = (event, elements) => {
+            if (elements.length) {
+                window.location.href = `/transactions?month=${data.months[elements[0].index]}`;
+            }
+        };
+        const pointerOnHover = (event, elements) => {
+            event.native.target.style.cursor = elements.length ? "pointer" : "default";
+        };
+
+        const trendDatasets = [
+            {
+                type: "bar",
+                label: "Spending",
+                data: data.spending,
+                backgroundColor: data.spending.map((_, index) =>
+                    index === lastIndex ? "#dc2626" : "rgba(220, 38, 38, 0.45)"),
+                borderRadius: 4,
+                order: 2,
+            },
+            {
+                type: "line",
+                label: "Income",
+                data: data.income,
+                borderColor: "#059669",
+                backgroundColor: "#059669",
+                borderWidth: 2,
+                pointRadius: 3,
+                tension: 0.25,
+                order: 1,
+            },
+        ];
+        if (data.averageSpending !== null) {
+            trendDatasets.push({
+                type: "line",
+                label: "Average spending",
+                data: data.labels.map(() => data.averageSpending),
+                borderColor: "#9ca3af",
+                borderDash: [6, 4],
+                borderWidth: 1.5,
+                pointRadius: 0,
+                pointHoverRadius: 0,
+                order: 0,
+            });
+        }
+        new Chart(document.querySelector("#trend-chart"), {
+            data: { labels: data.labels, datasets: trendDatasets },
+            options: {
+                interaction: { mode: "index", intersect: false },
+                scales: { x: categoryAxis, y: valueAxis },
+                plugins: {
+                    tooltip: {
+                        callbacks: {
+                            label: tooltipLabel,
+                            footer: (items) => {
+                                const index = items[0].dataIndex;
+                                return `Net: ${euroExact.format(data.income[index] - data.spending[index])}`;
+                            },
+                        },
+                    },
+                },
+                onClick: openMonth,
+                onHover: pointerOnHover,
+            },
+        });
+
+        new Chart(document.querySelector("#category-chart"), {
+            type: "bar",
+            data: {
+                labels: data.labels,
+                datasets: data.categorySeries.map((series) => ({
+                    label: series.label,
+                    data: series.data,
+                    backgroundColor: series.color,
+                    borderColor: "#ffffff",
+                    borderWidth: { top: 1 },
+                })),
+            },
+            options: {
+                interaction: { mode: "index", intersect: false },
+                scales: {
+                    x: { ...categoryAxis, stacked: true },
+                    y: { ...valueAxis, stacked: true },
+                },
+                plugins: {
+                    tooltip: {
+                        itemSort: (a, b) => b.parsed.y - a.parsed.y,
+                        filter: (item) => item.parsed.y > 0,
+                        callbacks: {
+                            label: tooltipLabel,
+                            footer: (items) =>
+                                `Total: ${euroExact.format(items.reduce((sum, item) => sum + item.parsed.y, 0))}`,
+                        },
+                    },
+                },
+                onClick: openMonth,
+                onHover: pointerOnHover,
+            },
+        });
+
+        const breakdownCount = data.breakdown.labels.length;
+        document.querySelector("#breakdown-box").style.height = `${Math.max(300, breakdownCount * 38 + 60)}px`;
+        new Chart(document.querySelector("#breakdown-chart"), {
+            type: "bar",
+            data: {
+                labels: data.breakdown.labels,
+                datasets: [
+                    {
+                        label: "This month",
+                        data: data.breakdown.current,
+                        backgroundColor: "#4f46e5",
+                        borderRadius: 3,
+                    },
+                    {
+                        label: "Monthly average",
+                        data: data.breakdown.average,
+                        backgroundColor: "#d1d5db",
+                        borderRadius: 3,
+                    },
+                ],
+            },
+            options: {
+                indexAxis: "y",
+                interaction: { mode: "index", intersect: false },
+                scales: {
+                    x: valueAxis,
+                    y: { ...categoryAxis, ticks: { color: "#111827" } },
+                },
+                plugins: { tooltip: { callbacks: { label: tooltipLabel } } },
+            },
+        });
+    })();
+</script>
+{% endif %}
+{% endblock %}
